@@ -240,21 +240,21 @@ KF_END:
         RET
 
 KEY_MAP:
-        DB EV_PLASTIC
-        DB EV_GLASS
-        DB EV_KITCHEN
-        DB EV_HARM
-        DB EV_NUM1
-        DB EV_NUM2
-        DB EV_NUM3
-        DB EV_CLEAN
-        DB EV_NUM4
-        DB EV_NUM5
-        DB EV_NUM6
-        DB EV_NONE
-        DB EV_NUM7
-        DB EV_NUM8
-        DB EV_NUM9
-        DB EV_NONE
+        DB EV_NONE      ; row0 col0 = K0  = 0
+        DB EV_NUM4      ; row0 col1 = K4  = 4
+        DB EV_NUM8      ; row0 col2 = K8  = 8
+        DB EV_KITCHEN   ; row0 col3 = K12 = F3
+        DB EV_NUM1      ; row1 col0 = K1  = 1
+        DB EV_NUM5      ; row1 col1 = K5  = 5
+        DB EV_NUM9      ; row1 col2 = K9  = 9
+        DB EV_HARM      ; row1 col3 = K13 = F4
+        DB EV_NUM2      ; row2 col0 = K2  = 2
+        DB EV_NUM6      ; row2 col1 = K6  = 6
+        DB EV_PLASTIC   ; row2 col2 = K10 = F1
+        DB EV_NONE      ; row2 col3 = K14 = F5
+        DB EV_NUM3      ; row3 col0 = K3  = 3
+        DB EV_NUM7      ; row3 col1 = K7  = 7
+        DB EV_GLASS     ; row3 col2 = K11 = F2
+        DB EV_CLEAN     ; row3 col3 = K15 = F6
 
         END
