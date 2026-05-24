@@ -3,7 +3,7 @@
 ;------------------------------------
 
 $NOMOD51
-$include (E:\programs\vscode_programs\C8051F310.INC)
+$include (C8051F310.inc)
 
         PUBLIC Init_Device
 
@@ -23,7 +23,8 @@ Timer_Init:
 
 ; 初始化端口输出模式与交叉开关（XBR）配置。
 Port_IO_Init:
-        MOV  P0MDOUT, #000H
+        MOV  P3, #0FDH
+        MOV  P0MDOUT, #0FFH
         MOV  P1MDOUT, #0FFH
         MOV  P3MDOUT, #0FBH
         MOV  XBR1, #040H

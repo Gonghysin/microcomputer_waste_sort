@@ -1,6 +1,6 @@
 $include (common.inc)
 
-        PUBLIC OPEN_PLASTIC, OPEN_GLASS, OPEN_KITCHEN, OPEN_HARM, DO_CLEAN, THROW_TRASH
+        PUBLIC OPEN_PLASTIC, OPEN_GLASS, OPEN_KITCHEN, OPEN_HARM, DO_CLEAN, THROW_TRASH, SAFE_CLOSE
         EXTRN CODE (UPDATE_FLAGS, DISPLAY_REFRESH_BUF, DISPLAY_SHOW_FULL, DISPLAY_SHOW_ERROR)
         EXTRN CODE (BUZZER_START_1S)
         EXTRN CODE (PROG_SHOW_FULL, PROG_SHOW_CLEAR)
@@ -8,7 +8,6 @@ $include (common.inc)
 LID_SEG SEGMENT CODE
         RSEG LID_SEG
 
-; 处理“塑料”开盖请求：首次开盖启动 8s 倒计时，已开盖则减少剩余容量并刷新显示/指示灯。
 OPEN_PLASTIC:
         MOV A, LID_STAT
         JZ OPEN_P_FIRST
@@ -16,6 +15,8 @@ OPEN_PLASTIC:
         MOV A, R0
         JZ PLASTIC_FULL
         DEC R0
+        MOV COUNT, #01H
+        LCALL ADD_COUNT_TO_STATS
         LCALL LID_REFRESH
         RET
 
@@ -23,12 +24,12 @@ OPEN_P_FIRST:
         MOV A, R0
         JZ PLASTIC_FULL
         MOV LID_STAT, #01H
-        MOV TMR_SEC, #08H
+        MOV A, LID_OPEN_SEC_CFG
+        MOV TMR_SEC, A
         MOV TMR_MS_L, #00H
         MOV TMR_MS_H, #00H
         CLR LID_P_PIN
         LCALL PROG_SHOW_FULL
-        SETB TR0
         LCALL LID_REFRESH
         RET
 
@@ -39,7 +40,6 @@ PLASTIC_FULL:
 OPEN_P_EXIT:
         RET
 
-; 处理“玻璃”开盖请求：首次开盖启动 8s 倒计时，已开盖则减少剩余容量并刷新显示/指示灯。
 OPEN_GLASS:
         MOV A, LID_STAT
         JZ OPEN_G_FIRST
@@ -47,6 +47,8 @@ OPEN_GLASS:
         MOV A, R1
         JZ GLASS_FULL
         DEC R1
+        MOV COUNT, #01H
+        LCALL ADD_COUNT_TO_STATS
         LCALL LID_REFRESH
         RET
 
@@ -54,12 +56,12 @@ OPEN_G_FIRST:
         MOV A, R1
         JZ GLASS_FULL
         MOV LID_STAT, #02H
-        MOV TMR_SEC, #08H
+        MOV A, LID_OPEN_SEC_CFG
+        MOV TMR_SEC, A
         MOV TMR_MS_L, #00H
         MOV TMR_MS_H, #00H
         CLR LID_G_PIN
         LCALL PROG_SHOW_FULL
-        SETB TR0
         LCALL LID_REFRESH
         RET
 
@@ -70,7 +72,6 @@ GLASS_FULL:
 OPEN_G_EXIT:
         RET
 
-; 处理“厨余”开盖请求：首次开盖启动 8s 倒计时，已开盖则减少剩余容量并刷新显示/指示灯。
 OPEN_KITCHEN:
         MOV A, LID_STAT
         JZ OPEN_K_FIRST
@@ -78,6 +79,8 @@ OPEN_KITCHEN:
         MOV A, R2
         JZ KITCHEN_FULL
         DEC R2
+        MOV COUNT, #01H
+        LCALL ADD_COUNT_TO_STATS
         LCALL LID_REFRESH
         RET
 
@@ -85,12 +88,12 @@ OPEN_K_FIRST:
         MOV A, R2
         JZ KITCHEN_FULL
         MOV LID_STAT, #03H
-        MOV TMR_SEC, #08H
+        MOV A, LID_OPEN_SEC_CFG
+        MOV TMR_SEC, A
         MOV TMR_MS_L, #00H
         MOV TMR_MS_H, #00H
         CLR LID_K_PIN
         LCALL PROG_SHOW_FULL
-        SETB TR0
         LCALL LID_REFRESH
         RET
 
@@ -101,7 +104,6 @@ KITCHEN_FULL:
 OPEN_K_EXIT:
         RET
 
-; 处理“有害”开盖请求：首次开盖启动 8s 倒计时，已开盖则减少剩余容量并刷新显示/指示灯。
 OPEN_HARM:
         MOV A, LID_STAT
         JZ OPEN_H_FIRST
@@ -109,6 +111,8 @@ OPEN_HARM:
         MOV A, R3
         JZ HARM_FULL
         DEC R3
+        MOV COUNT, #01H
+        LCALL ADD_COUNT_TO_STATS
         LCALL LID_REFRESH
         RET
 
@@ -116,12 +120,12 @@ OPEN_H_FIRST:
         MOV A, R3
         JZ HARM_FULL
         MOV LID_STAT, #04H
-        MOV TMR_SEC, #08H
+        MOV A, LID_OPEN_SEC_CFG
+        MOV TMR_SEC, A
         MOV TMR_MS_L, #00H
         MOV TMR_MS_H, #00H
         CLR LID_H_PIN
         LCALL PROG_SHOW_FULL
-        SETB TR0
         LCALL LID_REFRESH
         RET
 
@@ -132,7 +136,6 @@ HARM_FULL:
 OPEN_H_EXIT:
         RET
 
-; Input: A = EV_NUM1..EV_NUM9. Deduct that amount from the currently opened bin.
 THROW_TRASH:
         MOV COUNT, A
         MOV A, LID_STAT
@@ -152,12 +155,12 @@ THROW_TRASH:
 
         MOV A, LID_STAT
         CJNE A, #01H, THROW_CHK_G
-THROW_P_DO:
         MOV A, R0
         CLR C
         SUBB A, COUNT
         JC THROW_P_ERR
         MOV R0, A
+        LCALL ADD_COUNT_TO_STATS
         LCALL LID_REFRESH
         RET
 
@@ -167,12 +170,12 @@ THROW_P_ERR:
 
 THROW_CHK_G:
         CJNE A, #02H, THROW_CHK_K
-THROW_G_DO:
         MOV A, R1
         CLR C
         SUBB A, COUNT
         JC THROW_G_ERR
         MOV R1, A
+        LCALL ADD_COUNT_TO_STATS
         LCALL LID_REFRESH
         RET
 
@@ -182,12 +185,12 @@ THROW_G_ERR:
 
 THROW_CHK_K:
         CJNE A, #03H, THROW_H
-THROW_K_DO:
         MOV A, R2
         CLR C
         SUBB A, COUNT
         JC THROW_K_ERR
         MOV R2, A
+        LCALL ADD_COUNT_TO_STATS
         LCALL LID_REFRESH
         RET
 
@@ -196,12 +199,12 @@ THROW_K_ERR:
         SJMP THROW_ERROR
 
 THROW_H:
-THROW_H_DO:
         MOV A, R3
         CLR C
         SUBB A, COUNT
         JC THROW_H_ERR
         MOV R3, A
+        LCALL ADD_COUNT_TO_STATS
         LCALL LID_REFRESH
         RET
 
@@ -211,49 +214,138 @@ THROW_H_ERR:
 THROW_ERROR:
         LCALL DISPLAY_SHOW_ERROR
         LCALL BUZZER_START_1S
-        LCALL LID_FORCE_CLOSE
+        LCALL SAFE_CLOSE
 
 THROW_EXIT:
         RET
 
-LID_FORCE_CLOSE:
-        MOV A, LID_STAT
-        JZ LID_CLOSE_DONE
-        CJNE A, #01H, LID_CLOSE_G
+SAFE_CLOSE:
         SETB LID_P_PIN
-        SJMP LID_CLOSE_COMMON
-
-LID_CLOSE_G:
-        CJNE A, #02H, LID_CLOSE_K
         SETB LID_G_PIN
-        SJMP LID_CLOSE_COMMON
-
-LID_CLOSE_K:
-        CJNE A, #03H, LID_CLOSE_H
         SETB LID_K_PIN
-        SJMP LID_CLOSE_COMMON
-
-LID_CLOSE_H:
         SETB LID_H_PIN
-
-LID_CLOSE_COMMON:
         MOV LID_STAT, #00H
         MOV TMR_SEC, #00H
         MOV TMR_MS_L, #00H
         MOV TMR_MS_H, #00H
         LCALL PROG_SHOW_CLEAR
-
-LID_CLOSE_DONE:
         RET
 
-; 刷新指示灯与数码管显示缓冲区（根据当前 R0~R3/LID_STAT 等状态）。
+ADD_COUNT_TO_STATS:
+        MOV A, LID_STAT
+        CJNE A, #01H, STAT_CHK_G
+        LCALL STAT_ADD_P
+        RET
+
+STAT_CHK_G:
+        CJNE A, #02H, STAT_CHK_K
+        LCALL STAT_ADD_G
+        RET
+
+STAT_CHK_K:
+        CJNE A, #03H, STAT_ADD_H
+        LCALL STAT_ADD_K
+        RET
+
+STAT_ADD_H:
+        MOV A, STAT_H_L
+        ADD A, COUNT
+        MOV STAT_H_L, A
+        MOV A, STAT_H_H
+        ADDC A, #00H
+        MOV STAT_H_H, A
+        MOV A, STAT_H_H
+        CLR C
+        SUBB A, #027H
+        JC STAT_RET
+        JNZ STAT_H_SAT
+        MOV A, STAT_H_L
+        CLR C
+        SUBB A, #00FH
+        JC STAT_RET
+        JZ STAT_RET
+STAT_H_SAT:
+        MOV STAT_H_H, #027H
+        MOV STAT_H_L, #00FH
+STAT_RET:
+        RET
+
+STAT_ADD_P:
+        MOV A, STAT_P_L
+        ADD A, COUNT
+        MOV STAT_P_L, A
+        MOV A, STAT_P_H
+        ADDC A, #00H
+        MOV STAT_P_H, A
+        MOV A, STAT_P_H
+        CLR C
+        SUBB A, #027H
+        JC STAT_P_DONE
+        JNZ STAT_P_SAT
+        MOV A, STAT_P_L
+        CLR C
+        SUBB A, #00FH
+        JC STAT_P_DONE
+        JZ STAT_P_DONE
+STAT_P_SAT:
+        MOV STAT_P_H, #027H
+        MOV STAT_P_L, #00FH
+STAT_P_DONE:
+        RET
+
+STAT_ADD_G:
+        MOV A, STAT_G_L
+        ADD A, COUNT
+        MOV STAT_G_L, A
+        MOV A, STAT_G_H
+        ADDC A, #00H
+        MOV STAT_G_H, A
+        MOV A, STAT_G_H
+        CLR C
+        SUBB A, #027H
+        JC STAT_G_DONE
+        JNZ STAT_G_SAT
+        MOV A, STAT_G_L
+        CLR C
+        SUBB A, #00FH
+        JC STAT_G_DONE
+        JZ STAT_G_DONE
+STAT_G_SAT:
+        MOV STAT_G_H, #027H
+        MOV STAT_G_L, #00FH
+STAT_G_DONE:
+        RET
+
+STAT_ADD_K:
+        MOV A, STAT_K_L
+        ADD A, COUNT
+        MOV STAT_K_L, A
+        MOV A, STAT_K_H
+        ADDC A, #00H
+        MOV STAT_K_H, A
+        MOV A, STAT_K_H
+        CLR C
+        SUBB A, #027H
+        JC STAT_K_DONE
+        JNZ STAT_K_SAT
+        MOV A, STAT_K_L
+        CLR C
+        SUBB A, #00FH
+        JC STAT_K_DONE
+        JZ STAT_K_DONE
+STAT_K_SAT:
+        MOV STAT_K_H, #027H
+        MOV STAT_K_L, #00FH
+STAT_K_DONE:
+        RET
+
 LID_REFRESH:
         LCALL UPDATE_FLAGS
         LCALL DISPLAY_REFRESH_BUF
         RET
 
-; 清空动作：把 4 类容量重置为 9，并清零计数后刷新显示/指示灯。
 DO_CLEAN:
+        LCALL SAFE_CLOSE
         MOV R0, #09H
         MOV R1, #09H
         MOV R2, #09H
