@@ -1,0 +1,21 @@
+# Keil build outputs
+Objects/
+Listings/
+*.lst
+*.m51
+*.obj
+*._ia
+*.lnp
+*.hex
+*.build_log.htm
+
+# Keil user/workspace files
+*.uvgui*
+*.uvopt
+
+# Editor and local agent files
+.vscode/
+.claude/
+
+# Local scratch/archive content
+archive_unused/
