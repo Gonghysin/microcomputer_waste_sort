@@ -24,7 +24,7 @@ Timer_Init:
 ; 初始化端口输出模式与交叉开关（XBR）配置。
 Port_IO_Init:
         MOV  P3, #0FDH
-        MOV  P0MDOUT, #0FFH
+        MOV  P0MDOUT, #000H
         MOV  P1MDOUT, #0FFH
         MOV  P3MDOUT, #0FBH
         MOV  XBR1, #040H
