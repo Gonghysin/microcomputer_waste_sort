@@ -2,12 +2,12 @@ $include (common.inc)
 
         EXTRN CODE (Init_Device)
         EXTRN CODE (KEY_SCAN_RAW, KEY_FSM)
-        EXTRN CODE (OPEN_PLASTIC, OPEN_GLASS, OPEN_KITCHEN, OPEN_HARM, DO_CLEAN, THROW_TRASH)
-        EXTRN CODE (TMR0_ISR, INT0_ISR, PROG_INIT)
+        EXTRN CODE (OPEN_PLASTIC, OPEN_GLASS, OPEN_KITCHEN, OPEN_HARM, DO_CLEAN, THROW_TRASH, SAFE_CLOSE)
+        EXTRN CODE (TMR0_ISR, INT0_ISR, PROG_INIT, PROG_SHOW_FULL, PROG_SHOW_CLEAR, PROG_OUT)
         EXTRN CODE (RAND10)
         EXTRN CODE (UPDATE_FLAGS)
         EXTRN CODE (DISPLAY_INIT, DISPLAY_REFRESH_BUF)
-        EXTRN CODE (BUZZER_INIT)
+        EXTRN CODE (BUZZER_INIT, BUZZER_START_200MS)
 
         PUBLIC START
 
@@ -20,9 +20,9 @@ $include (common.inc)
         ORG 000BH
         LJMP TMR0_ISR
 
-; 系统复位后程序入口：初始化外设/变量并进入主循环。
 START:
         LCALL Init_Device
+        CLR BUZZER_PIN
 
         MOV TMOD, #01H
         MOV TH0, #0FCH
@@ -35,21 +35,51 @@ START:
         MOV P0, #03FH
         CLR TR0
 
+        MOV A, TL0
+        ADD A, #37H
+        MOV SEED, A
+
+        SETB ET0
+        SETB IT0
+        SETB EX0
+        SETB EA
+
+        MOV LID_STAT, #00H
+        MOV TMR_SEC, #00H
+        MOV TMR_MS_L, #00H
+        MOV TMR_MS_H, #00H
+        MOV SYS_MODE, #MODE_NORMAL
+        MOV MAINT_VIEW, #MAINT_VIEW_CFG
+        MOV LID_OPEN_SEC_CFG, #08H
+
+        MOV KEY_STATE, #IDLE
+        MOV KEY_CNT, #00H
+        MOV KEY_NOW, #NO_KEY
+        MOV KEY_LAST, #NO_KEY
+        MOV KEY_EVENT, #EV_NONE
+        MOV KEY_MS, #00H
+        MOV KEY_HOLD, #00H
+        CLR KEY_SCAN_FLAG
+        CLR KEY_LONG_FLAG
+
+        MOV STAT_P_L, #00H
+        MOV STAT_P_H, #00H
+        MOV STAT_G_L, #00H
+        MOV STAT_G_H, #00H
+        MOV STAT_K_L, #00H
+        MOV STAT_K_H, #00H
+        MOV STAT_H_L, #00H
+        MOV STAT_H_H, #00H
+
         LCALL DISPLAY_INIT
         LCALL BUZZER_INIT
         LCALL PROG_INIT
         LCALL DISPLAY_REFRESH_BUF
         LCALL UPDATE_FLAGS
+        SETB TR0
 
-        MOV A, TL0
-        ADD A, #37H
-        MOV SEED, A
-
-        CLR TR0
-        SETB ET0
-        SETB IT0
-        SETB EX0
-        SETB EA
+MAIN:
+        LCALL POWER_ON_SELF_TEST
 
         LCALL RAND10
         MOV R0, A
@@ -59,66 +89,344 @@ START:
         MOV R2, A
         LCALL RAND10
         MOV R3, A
+        LCALL DISPLAY_REFRESH_BUF
+        LCALL UPDATE_FLAGS
 
-        MOV LID_STAT, #00H
-        MOV TMR_SEC, #00H
-        MOV TMR_MS_L, #00H
-        MOV TMR_MS_H, #00H
-
-        MOV KEY_STATE, #IDLE
-        MOV KEY_CNT, #00H
-        MOV KEY_NOW, #NO_KEY
-        MOV KEY_LAST, #NO_KEY
-        MOV KEY_EVENT, #EV_NONE
-        MOV KEY_MS, #00H
-        CLR KEY_SCAN_FLAG
-
-        SETB TR0
-
-
-; 主循环：等待按键扫描标志，处理按键事件并触发对应开盖/清空动作。
-MAIN:
-        JNB KEY_SCAN_FLAG, MAIN
+MAIN_LOOP:
+        JNB KEY_SCAN_FLAG, MAIN_LOOP
         CLR KEY_SCAN_FLAG
 
         LCALL KEY_SCAN_RAW
         LCALL KEY_FSM
 
         MOV A, KEY_EVENT
-        JZ MAIN
+        JZ MAIN_LOOP
 
+        MOV A, SYS_MODE
+        JZ MAIN_NORMAL
+        LCALL HANDLE_MAINT_EVENT
+        SJMP MAIN_LOOP
+
+MAIN_NORMAL:
+        MOV A, KEY_EVENT
         CJNE A, #EV_PLASTIC, MAIN_CHK_G
         MOV KEY_EVENT, #EV_NONE
         LCALL OPEN_PLASTIC
-        SJMP MAIN
+        SJMP MAIN_LOOP
 
 MAIN_CHK_G:
         CJNE A, #EV_GLASS, MAIN_CHK_K
         MOV KEY_EVENT, #EV_NONE
         LCALL OPEN_GLASS
-        SJMP MAIN
+        SJMP MAIN_LOOP
 
 MAIN_CHK_K:
         CJNE A, #EV_KITCHEN, MAIN_CHK_H
         MOV KEY_EVENT, #EV_NONE
         LCALL OPEN_KITCHEN
-        SJMP MAIN
+        SJMP MAIN_LOOP
 
 MAIN_CHK_H:
         CJNE A, #EV_HARM, MAIN_CHK_C
         MOV KEY_EVENT, #EV_NONE
         LCALL OPEN_HARM
-        SJMP MAIN
+        SJMP MAIN_LOOP
 
 MAIN_CHK_C:
-        CJNE A, #EV_CLEAN, MAIN_CHK_NUM
+        CJNE A, #EV_CLEAN, MAIN_CHK_MAINT
         MOV KEY_EVENT, #EV_NONE
         LCALL DO_CLEAN
-        SJMP MAIN
+        SJMP MAIN_LOOP
+
+MAIN_CHK_MAINT:
+        CJNE A, #EV_MAINT, MAIN_CHK_NUM
+        MOV KEY_EVENT, #EV_NONE
+        LCALL TOGGLE_MAINT_MODE
+        SJMP MAIN_LOOP
 
 MAIN_CHK_NUM:
         MOV KEY_EVENT, #EV_NONE
         LCALL THROW_TRASH
-        SJMP MAIN
+        SJMP MAIN_LOOP
+
+HANDLE_MAINT_EVENT:
+        MOV A, KEY_EVENT
+        MOV KEY_EVENT, #EV_NONE
+        CJNE A, #EV_MAINT, MAINT_CHK_1
+        LCALL TOGGLE_MAINT_MODE
+        RET
+
+MAINT_CHK_1:
+        CJNE A, #EV_NUM1, MAINT_CHK_2
+        MOV LID_OPEN_SEC_CFG, #05H
+        MOV MAINT_VIEW, #MAINT_VIEW_CFG
+        LCALL MAINT_REFRESH_DISPLAY
+        RET
+
+MAINT_CHK_2:
+        CJNE A, #EV_NUM2, MAINT_CHK_3
+        MOV LID_OPEN_SEC_CFG, #08H
+        MOV MAINT_VIEW, #MAINT_VIEW_CFG
+        LCALL MAINT_REFRESH_DISPLAY
+        RET
+
+MAINT_CHK_3:
+        CJNE A, #EV_NUM3, MAINT_CHK_4
+        MOV LID_OPEN_SEC_CFG, #0AH
+        MOV MAINT_VIEW, #MAINT_VIEW_CFG
+        LCALL MAINT_REFRESH_DISPLAY
+        RET
+
+MAINT_CHK_4:
+        CJNE A, #EV_NUM4, MAINT_CHK_5
+        MOV MAINT_VIEW, #MAINT_VIEW_P
+        LCALL MAINT_REFRESH_DISPLAY
+        RET
+
+MAINT_CHK_5:
+        CJNE A, #EV_NUM5, MAINT_CHK_6
+        MOV MAINT_VIEW, #MAINT_VIEW_G
+        LCALL MAINT_REFRESH_DISPLAY
+        RET
+
+MAINT_CHK_6:
+        CJNE A, #EV_NUM6, MAINT_CHK_7
+        MOV MAINT_VIEW, #MAINT_VIEW_K
+        LCALL MAINT_REFRESH_DISPLAY
+        RET
+
+MAINT_CHK_7:
+        CJNE A, #EV_NUM7, MAINT_CHK_8
+        MOV MAINT_VIEW, #MAINT_VIEW_H
+        LCALL MAINT_REFRESH_DISPLAY
+        RET
+
+MAINT_CHK_8:
+        CJNE A, #EV_NUM8, MAINT_DONE
+        LCALL CLEAR_STATS
+        LCALL MAINT_REFRESH_DISPLAY
+
+MAINT_DONE:
+        RET
+
+TOGGLE_MAINT_MODE:
+        MOV A, SYS_MODE
+        JZ ENTER_MAINT_MODE
+        LCALL SAFE_CLOSE
+        MOV SYS_MODE, #MODE_NORMAL
+        LCALL DISPLAY_REFRESH_BUF
+        LCALL UPDATE_FLAGS
+        RET
+
+ENTER_MAINT_MODE:
+        LCALL SAFE_CLOSE
+        MOV SYS_MODE, #MODE_MAINT
+        MOV MAINT_VIEW, #MAINT_VIEW_CFG
+        LCALL MAINT_REFRESH_DISPLAY
+        RET
+
+MAINT_REFRESH_DISPLAY:
+        MOV A, MAINT_VIEW
+        JZ MAINT_SHOW_CFG
+        CJNE A, #MAINT_VIEW_P, MAINT_SHOW_G
+        MOV CALC_L, STAT_P_L
+        MOV CALC_H, STAT_P_H
+        SJMP MAINT_SHOW_VALUE
+
+MAINT_SHOW_G:
+        CJNE A, #MAINT_VIEW_G, MAINT_SHOW_K
+        MOV CALC_L, STAT_G_L
+        MOV CALC_H, STAT_G_H
+        SJMP MAINT_SHOW_VALUE
+
+MAINT_SHOW_K:
+        CJNE A, #MAINT_VIEW_K, MAINT_SHOW_H
+        MOV CALC_L, STAT_K_L
+        MOV CALC_H, STAT_K_H
+        SJMP MAINT_SHOW_VALUE
+
+MAINT_SHOW_H:
+        MOV CALC_L, STAT_H_L
+        MOV CALC_H, STAT_H_H
+        SJMP MAINT_SHOW_VALUE
+
+MAINT_SHOW_CFG:
+        MOV CALC_H, #00H
+        MOV A, LID_OPEN_SEC_CFG
+        MOV CALC_L, A
+
+MAINT_SHOW_VALUE:
+        LCALL DISPLAY_SHOW_CALC_DEC
+        RET
+
+DISPLAY_SHOW_CALC_DEC:
+        MOV DISP_BUF0, #00H
+        MOV DISP_BUF1, #00H
+        MOV DISP_BUF2, #00H
+        MOV DISP_BUF3, #00H
+
+SHOW_1000_LOOP:
+        MOV A, CALC_H
+        CLR C
+        SUBB A, #03H
+        JC SHOW_100_LOOP
+        JNZ TAKE_1000
+        MOV A, CALC_L
+        CLR C
+        SUBB A, #0E8H
+        JC SHOW_100_LOOP
+
+TAKE_1000:
+        MOV A, CALC_L
+        CLR C
+        SUBB A, #0E8H
+        MOV CALC_L, A
+        MOV A, CALC_H
+        SUBB A, #03H
+        MOV CALC_H, A
+        INC DISP_BUF0
+        SJMP SHOW_1000_LOOP
+
+SHOW_100_LOOP:
+        MOV A, CALC_H
+        JNZ TAKE_100
+        MOV A, CALC_L
+        CLR C
+        SUBB A, #064H
+        JC SHOW_10_LOOP
+
+TAKE_100:
+        MOV A, CALC_L
+        CLR C
+        SUBB A, #064H
+        MOV CALC_L, A
+        MOV A, CALC_H
+        SUBB A, #00H
+        MOV CALC_H, A
+        INC DISP_BUF1
+        SJMP SHOW_100_LOOP
+
+SHOW_10_LOOP:
+        MOV A, CALC_H
+        JNZ TAKE_10
+        MOV A, CALC_L
+        CLR C
+        SUBB A, #0AH
+        JC SHOW_ONES
+
+TAKE_10:
+        MOV A, CALC_L
+        CLR C
+        SUBB A, #0AH
+        MOV CALC_L, A
+        MOV A, CALC_H
+        SUBB A, #00H
+        MOV CALC_H, A
+        INC DISP_BUF2
+        SJMP SHOW_10_LOOP
+
+SHOW_ONES:
+        MOV A, CALC_L
+        MOV DISP_BUF3, A
+        RET
+
+CLEAR_STATS:
+        LCALL SAFE_CLOSE
+        MOV STAT_P_L, #00H
+        MOV STAT_P_H, #00H
+        MOV STAT_G_L, #00H
+        MOV STAT_G_H, #00H
+        MOV STAT_K_L, #00H
+        MOV STAT_K_H, #00H
+        MOV STAT_H_L, #00H
+        MOV STAT_H_H, #00H
+        RET
+
+POWER_ON_SELF_TEST:
+        CLR KEY_SCAN_FLAG
+        LCALL PROG_SHOW_CLEAR
+        LCALL SELFTEST_SYNC_DIGITS
+        LCALL SELFTEST_RUN_PROG_ONCE
+        LCALL SELFTEST_SHOW_1234
+        LCALL BUZZER_START_200MS
+        MOV R7, #22
+        LCALL SELFTEST_WAIT_TICKS
+
+        MOV R0, #DISP_BLANK
+        MOV R1, #DISP_BLANK
+        MOV R2, #DISP_BLANK
+        MOV R3, #DISP_BLANK
+        LCALL DISPLAY_REFRESH_BUF
+        LCALL PROG_SHOW_CLEAR
+        RET
+
+SELFTEST_SYNC_DIGITS:
+        MOV R6, #01H
+SELFTEST_SYNC_LOOP:
+        MOV A, R6
+        MOV R0, A
+        MOV R1, A
+        MOV R2, A
+        MOV R3, A
+        LCALL DISPLAY_REFRESH_BUF
+        MOV R7, #18
+        LCALL SELFTEST_WAIT_TICKS
+        INC R6
+        CJNE R6, #0AH, SELFTEST_SYNC_LOOP
+        RET
+
+SELFTEST_RUN_PROG_ONCE:
+        MOV A, #07FH
+        LCALL PROG_OUT
+        MOV R7, #12
+        LCALL SELFTEST_WAIT_TICKS
+        MOV A, #0BFH
+        LCALL PROG_OUT
+        MOV R7, #12
+        LCALL SELFTEST_WAIT_TICKS
+        MOV A, #0DFH
+        LCALL PROG_OUT
+        MOV R7, #12
+        LCALL SELFTEST_WAIT_TICKS
+        MOV A, #0EFH
+        LCALL PROG_OUT
+        MOV R7, #12
+        LCALL SELFTEST_WAIT_TICKS
+        MOV A, #0F7H
+        LCALL PROG_OUT
+        MOV R7, #12
+        LCALL SELFTEST_WAIT_TICKS
+        MOV A, #0FBH
+        LCALL PROG_OUT
+        MOV R7, #12
+        LCALL SELFTEST_WAIT_TICKS
+        MOV A, #0FDH
+        LCALL PROG_OUT
+        MOV R7, #12
+        LCALL SELFTEST_WAIT_TICKS
+        MOV A, #0FEH
+        LCALL PROG_OUT
+        MOV R7, #12
+        LCALL SELFTEST_WAIT_TICKS
+        LCALL PROG_SHOW_CLEAR
+        RET
+
+SELFTEST_SHOW_1234:
+        MOV R0, #01H
+        MOV R1, #02H
+        MOV R2, #03H
+        MOV R3, #04H
+        LCALL DISPLAY_REFRESH_BUF
+        MOV R7, #30
+        LCALL SELFTEST_WAIT_TICKS
+        RET
+
+SELFTEST_WAIT_TICKS:
+        CLR KEY_SCAN_FLAG
+SELFTEST_WAIT_ONE:
+        JNB KEY_SCAN_FLAG, SELFTEST_WAIT_ONE
+        CLR KEY_SCAN_FLAG
+        DJNZ R7, SELFTEST_WAIT_ONE
+        RET
 
         END

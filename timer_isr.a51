@@ -1,12 +1,11 @@
 $include (common.inc)
 
-        PUBLIC TMR0_ISR, PROG_TBL, PROG_INIT, PROG_SHOW_FULL, PROG_SHOW_CLEAR
-        EXTRN CODE (DISPLAY_FSM, DISPLAY_TASK_1MS, BUZZER_TASK_1MS)
+        PUBLIC TMR0_ISR, PROG_TBL, PROG_INIT, PROG_SHOW_FULL, PROG_SHOW_CLEAR, PROG_OUT
+        EXTRN CODE (DISPLAY_FSM, DISPLAY_TASK_1MS, BUZZER_TASK_1MS, SAFE_CLOSE)
 
 TIMER_SEG SEGMENT CODE
         RSEG TIMER_SEG
 
-; 初始化 74HCT164 进度灯输出并清零当前显示；D1~D8 为共阳极，低电平点亮。
 PROG_INIT:
         CLR SR_CLK_PIN
         CLR SR_DATA_PIN
@@ -23,7 +22,6 @@ PROG_SHOW_CLEAR:
         LCALL PROG_OUT
         RET
 
-; T0 中断服务程序（1ms）：驱动显示/蜂鸣器节拍，产生按键扫描标志，并负责开盖倒计时与自动关盖输出。
 TMR0_ISR:
         PUSH ACC
         PUSH PSW
@@ -83,27 +81,7 @@ TMR0_SEC_PASS:
         SJMP TMR0_EXIT
 
 TMR0_TIME_UP:
-        LCALL PROG_SHOW_CLEAR
-        MOV A, LID_STAT
-        CJNE A, #01H, CHK_G
-        SETB LID_P_PIN
-        SJMP TMR0_CLOSE
-
-CHK_G:
-        CJNE A, #02H, CHK_K
-        SETB LID_G_PIN
-        SJMP TMR0_CLOSE
-
-CHK_K:
-        CJNE A, #03H, CHK_H
-        SETB LID_K_PIN
-        SJMP TMR0_CLOSE
-
-CHK_H:
-        SETB LID_H_PIN
-
-TMR0_CLOSE:
-        MOV LID_STAT, #00H
+        LCALL SAFE_CLOSE
 
 TMR0_EXIT:
         LCALL DISPLAY_FSM
