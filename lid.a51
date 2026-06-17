@@ -8,12 +8,18 @@ $include (common.inc)
 LID_SEG SEGMENT CODE
         RSEG LID_SEG
 
+; 处理丢垃圾：分三种情况
+;   1. 当前没有任何桶开着 -> 第一次打开塑料桶
+;   2. 当前已经开着的就是塑料桶 -> 视为再投 1 袋
+;   3. 塑料桶容量为 0 -> 提示满桶，不开盖
+; LID_STAT: 0: 没有桶开着 1: 塑料桶开着 2: 玻璃桶开着 3: 厨余桶开着 4: 有害垃圾桶开着
 OPEN_PLASTIC:
         MOV A, LID_STAT
-        JZ OPEN_P_FIRST
-        CJNE A, #01H, OPEN_P_EXIT
-        MOV A, R0
-        JZ PLASTIC_FULL
+        JZ OPEN_P_FIRST ; 如果 LID_STAT == 0，说明当前没有任何桶开着，视为第一次打开塑料桶
+        CJNE A, #01H, OPEN_P_EXIT  ; 如果 LID_STAT != 1，说明当前开着的是别的桶，直接退出
+        JZ PLASTIC_FULL ; 如果塑料桶容量为 0，提示满桶，不开盖
+
+        ; 下面开始正常执行投一袋垃圾
         DEC R0
         MOV COUNT, #01H
         LCALL ADD_COUNT_TO_STATS
@@ -21,22 +27,27 @@ OPEN_PLASTIC:
         RET
 
 OPEN_P_FIRST:
-        MOV A, R0
-        JZ PLASTIC_FULL
+        MOV A, R0 ; 满桶提示
+        JZ PLASTIC_FULL 
         MOV LID_STAT, #01H
-        MOV A, LID_OPEN_SEC_CFG
+
+        ; 设置定时器
+        ; 把当前配置的开盖时间装入倒计时秒数。
+        MOV A, LID_OPEN_SEC_CFG ; 主要看维护模式里面设置的开盖时间是多少秒
         MOV TMR_SEC, A
         MOV TMR_MS_L, #00H
         MOV TMR_MS_H, #00H
-        CLR LID_P_PIN
+
+        CLR LID_P_PIN ; 开盖 0 为开， 1 为关，所以这里要清零
         LCALL PROG_SHOW_FULL
         LCALL LID_REFRESH
         RET
 
-PLASTIC_FULL:
+PLASTIC_FULL: ; 容量为 0 时的处理
         MOV A, #01H
-        LCALL DISPLAY_SHOW_FULL
-        LCALL BUZZER_START_1S
+        LCALL DISPLAY_SHOW_FULL 
+        LCALL BUZZER_START_1S ; 蜂鸣器响 1 秒
+
 OPEN_P_EXIT:
         RET
 
@@ -136,7 +147,10 @@ HARM_FULL:
 OPEN_H_EXIT:
         RET
 
-THROW_TRASH:
+; 处理“开盖期间按数字键投放多袋”
+; 在正常模式下按数字键时被调用的
+; 前提： 当前已经有桶被打开
+THROW_TRASH: 
         MOV COUNT, A
         MOV A, LID_STAT
         JZ THROW_EXIT
@@ -151,10 +165,74 @@ THROW_TRASH:
         JNC THROW_EXIT
         MOV A, COUNT
         INC A
-        MOV COUNT, A
+        MOV COUNT, A ; 事件码转为投放量
 
+        MOV A, LID_STAT ; ：确认当前有桶开着
+        CLR C 
+        SUBB A, #01H ; 把 LID_STAT 转成从 0 开始的索引
+        JC THROW_EXIT
+        MOV B, A
+        CLR C
+        SUBB A, #04H
+        JNC THROW_EXIT
+        MOV A, B
+        LCALL THROW_DISPATCH
+        RET
+
+; “超量投放”的统一异常出口
+THROW_ERROR:
+        LCALL DISPLAY_SHOW_ERROR
+        LCALL BUZZER_START_1S
+        LCALL SAFE_CLOSE
+
+THROW_EXIT:
+        RET
+
+; 整个系统的统一关盖
+SAFE_CLOSE:
+        SETB LID_P_PIN
+        SETB LID_G_PIN
+        SETB LID_K_PIN
+        SETB LID_H_PIN
+
+        ; 清空当前开盖状态
+        MOV LID_STAT, #00H
+
+        ; 关盖时清零定时器
+        MOV TMR_SEC, #00H
+        MOV TMR_MS_L, #00H
+        MOV TMR_MS_H, #00H
+        LCALL PROG_SHOW_CLEAR
+        RET
+
+ADD_COUNT_TO_STATS:
         MOV A, LID_STAT
-        CJNE A, #01H, THROW_CHK_G
+        CLR C
+        SUBB A, #01H
+        JC STAT_RET
+        MOV B, A
+        CLR C
+        SUBB A, #04H
+        JNC STAT_RET
+        MOV A, B
+        LCALL STAT_DISPATCH
+STAT_RET:
+        RET
+
+; 根据当前开着的是哪个桶，把数字投放分发到对应桶的处理逻辑里。
+THROW_DISPATCH:
+        MOV B, #03H
+        MUL AB
+        MOV DPTR, #THROW_JT
+        JMP @A+DPTR
+
+THROW_JT:
+        LJMP THROW_P_HANDLER
+        LJMP THROW_G_HANDLER
+        LJMP THROW_K_HANDLER
+        LJMP THROW_H_HANDLER
+
+THROW_P_HANDLER:
         MOV A, R0
         CLR C
         SUBB A, COUNT
@@ -168,8 +246,7 @@ THROW_P_ERR:
         MOV A, #01H
         SJMP THROW_ERROR
 
-THROW_CHK_G:
-        CJNE A, #02H, THROW_CHK_K
+THROW_G_HANDLER:
         MOV A, R1
         CLR C
         SUBB A, COUNT
@@ -183,8 +260,7 @@ THROW_G_ERR:
         MOV A, #02H
         SJMP THROW_ERROR
 
-THROW_CHK_K:
-        CJNE A, #03H, THROW_H
+THROW_K_HANDLER:
         MOV A, R2
         CLR C
         SUBB A, COUNT
@@ -198,7 +274,7 @@ THROW_K_ERR:
         MOV A, #03H
         SJMP THROW_ERROR
 
-THROW_H:
+THROW_H_HANDLER:
         MOV A, R3
         CLR C
         SUBB A, COUNT
@@ -210,64 +286,51 @@ THROW_H:
 
 THROW_H_ERR:
         MOV A, #04H
+        LJMP THROW_ERROR
 
-THROW_ERROR:
-        LCALL DISPLAY_SHOW_ERROR
-        LCALL BUZZER_START_1S
-        LCALL SAFE_CLOSE
-
-THROW_EXIT:
-        RET
-
-SAFE_CLOSE:
-        SETB LID_P_PIN
-        SETB LID_G_PIN
-        SETB LID_K_PIN
-        SETB LID_H_PIN
-        MOV LID_STAT, #00H
-        MOV TMR_SEC, #00H
-        MOV TMR_MS_L, #00H
-        MOV TMR_MS_H, #00H
-        LCALL PROG_SHOW_CLEAR
-        RET
-
-ADD_COUNT_TO_STATS:
-        MOV A, LID_STAT
-        CJNE A, #01H, STAT_CHK_G
-        LCALL STAT_ADD_P
-        RET
-
-STAT_CHK_G:
-        CJNE A, #02H, STAT_CHK_K
-        LCALL STAT_ADD_G
-        RET
-
-STAT_CHK_K:
-        CJNE A, #03H, STAT_ADD_H
-        LCALL STAT_ADD_K
-        RET
+; 投放统计
+; 
+STAT_DISPATCH:
+        MOV B, #03H
+        MUL AB
+        MOV DPTR, #STAT_JT
+        JMP @A+DPTR
+; 决定给哪一类垃圾桶加统计
+STAT_JT:
+        LJMP STAT_ADD_P
+        LJMP STAT_ADD_G
+        LJMP STAT_ADD_K
+        LJMP STAT_ADD_H
 
 STAT_ADD_H:
+        ; 统计变量是十六位
+        ; 此处做十六位加法
+
         MOV A, STAT_H_L
         ADD A, COUNT
         MOV STAT_H_L, A
+
         MOV A, STAT_H_H
         ADDC A, #00H
         MOV STAT_H_H, A
+
+        ; 显示上限为9999. 这里做显示上限判断
+        ; 如果超过如果超过 9999，就直接把统计值固定为
+        ; 判断原理： 9999 = 270FH
         MOV A, STAT_H_H
         CLR C
         SUBB A, #027H
-        JC STAT_RET
+        JC STAT_H_DONE
         JNZ STAT_H_SAT
         MOV A, STAT_H_L
         CLR C
         SUBB A, #00FH
-        JC STAT_RET
-        JZ STAT_RET
+        JC STAT_H_DONE
+        JZ STAT_H_DONE
 STAT_H_SAT:
         MOV STAT_H_H, #027H
         MOV STAT_H_L, #00FH
-STAT_RET:
+STAT_H_DONE:
         RET
 
 STAT_ADD_P:

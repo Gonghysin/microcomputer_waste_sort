@@ -77,22 +77,7 @@ DISP_TASK_EXIT:
 DISPLAY_FSM:
         LCALL DISP_BLANK_HW
         MOV A, DISP_STATE
-        CJNE A, #DISP_DIG0, DISP_LOAD_1
-        MOV A, DISP_BUF0
-        SJMP DISP_VALUE_READY
-
-DISP_LOAD_1:
-        CJNE A, #DISP_DIG1, DISP_LOAD_2
-        MOV A, DISP_BUF1
-        SJMP DISP_VALUE_READY
-
-DISP_LOAD_2:
-        CJNE A, #DISP_DIG2, DISP_LOAD_3
-        MOV A, DISP_BUF2
-        SJMP DISP_VALUE_READY
-
-DISP_LOAD_3:
-        MOV A, DISP_BUF3
+        LCALL DISP_LOAD_VALUE
 
 DISP_VALUE_READY:
         MOV B, DISP_STATE
@@ -140,26 +125,63 @@ DISP_RESTORE_CODE:
         RET
 
 DISP_SELECT:
-        JZ DISP_SEL_3
-        CJNE A, #DISP_DIG1, DISP_SEL_CHK_2
-        SETB DISP_SEL_B
-        CLR DISP_SEL_A
-        RET
+        MOV B, #03H
+        MUL AB
+        MOV DPTR, #DISP_SEL_JT
+        JMP @A+DPTR
 
-DISP_SEL_CHK_2:
-        CJNE A, #DISP_DIG2, DISP_SEL_0
-        CLR DISP_SEL_B
-        SETB DISP_SEL_A
-        RET
+DISP_SEL_JT:
+        LJMP DISP_SEL_3
+        LJMP DISP_SEL_1
+        LJMP DISP_SEL_2
+        LJMP DISP_SEL_0
 
 DISP_SEL_3:
         SETB DISP_SEL_A
         SETB DISP_SEL_B
         RET
 
+DISP_SEL_1:
+        SETB DISP_SEL_B
+        CLR DISP_SEL_A
+        RET
+
+DISP_SEL_2:
+        CLR DISP_SEL_B
+        SETB DISP_SEL_A
+        RET
+
 DISP_SEL_0:
         CLR DISP_SEL_A
         CLR DISP_SEL_B
+        RET
+
+DISP_LOAD_VALUE:
+        MOV B, #03H
+        MUL AB
+        MOV DPTR, #DISP_LOAD_JT
+        JMP @A+DPTR
+
+DISP_LOAD_JT:
+        LJMP DISP_LOAD_0
+        LJMP DISP_LOAD_1
+        LJMP DISP_LOAD_2
+        LJMP DISP_LOAD_3
+
+DISP_LOAD_0:
+        MOV A, DISP_BUF0
+        RET
+
+DISP_LOAD_1:
+        MOV A, DISP_BUF1
+        RET
+
+DISP_LOAD_2:
+        MOV A, DISP_BUF2
+        RET
+
+DISP_LOAD_3:
+        MOV A, DISP_BUF3
         RET
 
 DISP_OUT_CODE:
